@@ -7,9 +7,11 @@ import {
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { demoInjuryCases, demoInsuranceRoutes } from '../data/injuryClaimsData.js'
+import { demoInsuranceRoutes } from '../data/injuryClaimsData.js'
+import { API_MODE } from '../config.js'
 import { injuryClaimsService } from '../services/injuryClaimsService.js'
 import { EmptyState, Modal, PageHeading, Panel, SearchField, StatCard, StatusBadge } from '../components/UI'
+import { persistenceMessage } from '../services/serviceMode.js'
 
 const views = ['Overview', 'Injury cases', 'Insurance & benefits', 'Claims']
 const claimStatuses = ['Documents Needed', 'Draft', 'Submitted', 'Under Review', 'Follow-up Required', 'Approved', 'Rejected']
@@ -25,6 +27,11 @@ function getInitials(name) {
   return name.split(' ').map((part) => part[0]).slice(0, 2).join('')
 }
 
+function formatEstimate(value) {
+  if (!Number.isFinite(value)) return 'Not assessed'
+  return `₹${(value / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+}
+
 function InjuryClaimsPage({ search = '' }) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -33,6 +40,7 @@ function InjuryClaimsPage({ search = '' }) {
   const [claims, setClaims] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [reloadCount, setReloadCount] = useState(0)
   const [notice, setNotice] = useState(null)
   const [view, setView] = useState(() => (
     linkedCaseId ? 'Injury cases' : search.trim()
@@ -43,21 +51,11 @@ function InjuryClaimsPage({ search = '' }) {
   const [severityFilter, setSeverityFilter] = useState('All severities')
   const [caseStatusFilter, setCaseStatusFilter] = useState('All case statuses')
   const [claimStatusFilter, setClaimStatusFilter] = useState('All claim statuses')
-  const [selectedCase, setSelectedCase] = useState(() => demoInjuryCases.find((item) => item.id === linkedCaseId) ?? null)
+  const [selectedCaseId, setSelectedCaseId] = useState(linkedCaseId)
+  const selectedCase = cases.find((item) => item.id === selectedCaseId) ?? null
   const [selectedClaim, setSelectedClaim] = useState(null)
   const [savingClaimId, setSavingClaimId] = useState('')
   const noticeTimer = useRef(null)
-  async function loadData() {
-    try {
-      const data = await injuryClaimsService.getDashboardData()
-      setCases(data.cases)
-      setClaims(data.claims)
-    } catch (error) {
-      setLoadError(error.message || 'Injury and claim demonstration data could not be loaded.')
-    } finally {
-      setLoading(false)
-    }
-  }
 
   useEffect(() => {
     let active = true
@@ -68,7 +66,7 @@ function InjuryClaimsPage({ search = '' }) {
         setClaims(data.claims)
       })
       .catch((error) => {
-        if (active) setLoadError(error.message || 'Injury and claim demonstration data could not be loaded.')
+        if (active) setLoadError(error.message || 'Injury and claim records could not be loaded.')
       })
       .finally(() => {
         if (active) setLoading(false)
@@ -77,12 +75,12 @@ function InjuryClaimsPage({ search = '' }) {
       active = false
       window.clearTimeout(noticeTimer.current)
     }
-  }, [])
+  }, [reloadCount])
 
   function retryLoadData() {
     setLoading(true)
     setLoadError('')
-    loadData()
+    setReloadCount((count) => count + 1)
   }
 
   const queryText = `${search} ${query}`.trim().toLowerCase()
@@ -137,7 +135,7 @@ function InjuryClaimsPage({ search = '' }) {
       const updated = await injuryClaimsService.updateClaimStatus(id, nextStatus)
       setClaims((items) => items.map((item) => item.id === updated.id ? { ...item, status: updated.status } : item))
       setSelectedClaim((item) => item?.id === updated.id ? { ...item, status: updated.status } : item)
-      showNotice({ type: 'success', message: `${id} marked ${nextStatus}. Demo update saved in this browser only.` })
+      showNotice({ type: 'success', message: `${id} marked ${nextStatus}. ${persistenceMessage('Status saved')}` })
     } catch (error) {
       showNotice({ type: 'error', message: error.message || 'The demo claim status could not be updated.' })
     } finally {
@@ -151,11 +149,11 @@ function InjuryClaimsPage({ search = '' }) {
     setCaseStatusFilter('All case statuses')
     setView('Injury cases')
     const firstCase = cases.find((item) => item.potentialRoutes.includes(routeId))
-    if (firstCase) setSelectedCase(firstCase)
+    if (firstCase) setSelectedCaseId(firstCase.id)
   }
 
   function openPolicyFromCase(policyId, caseId) {
-    setSelectedCase(null)
+    setSelectedCaseId(null)
     navigate(`/policies?policy=${encodeURIComponent(policyId)}&case=${encodeURIComponent(caseId)}`)
   }
 
@@ -198,7 +196,7 @@ function InjuryClaimsPage({ search = '' }) {
           <StatCard label="Claims rejected" value={rejectedClaims} change="Demo status · verify decision" icon={ShieldAlert} tone="terra" />
         </div>
         <div className="injury-chart-grid">
-          <Panel title="Injury reports over time" subtitle="Monthly fictional reports · last 6 months">
+          <Panel title="Injury reports over time" subtitle={`Monthly ${API_MODE === 'demo' ? 'fictional' : 'API/fallback'} reports · last 6 months`}>
             <div className="injury-chart"><ResponsiveContainer width="100%" height="100%">
               <AreaChart data={injuryTrend} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
                 <defs><linearGradient id="injuryTrendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#641e2b" stopOpacity={0.24} /><stop offset="95%" stopColor="#641e2b" stopOpacity={0.01} /></linearGradient></defs>
@@ -210,7 +208,7 @@ function InjuryClaimsPage({ search = '' }) {
               </AreaChart>
             </ResponsiveContainer></div>
           </Panel>
-          <Panel title="Severity distribution" subtitle="Based on current demo case records">
+          <Panel title="Severity distribution" subtitle={`Based on current ${API_MODE === 'demo' ? 'demo' : 'API/fallback'} case records`}>
             {severityDistribution.length ? <div className="injury-severity-layout">
               <div className="injury-donut"><ResponsiveContainer width="100%" height="100%">
                 <PieChart><Pie data={severityDistribution} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="84%" paddingAngle={3} stroke="none" animationDuration={850}>{severityDistribution.map((item, index) => <Cell key={item.name} fill={chartColors[index]} />)}</Pie><Tooltip contentStyle={{ border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)', color: 'var(--ink)', fontSize: 14 }} /></PieChart>
@@ -220,11 +218,11 @@ function InjuryClaimsPage({ search = '' }) {
           </Panel>
         </div>
         <Panel title="Recent injury cases" subtitle="Select a record to review available evidence and possible next steps" action={<button className="text-action" onClick={() => setView('Injury cases')}>All cases <ArrowUpRight size={14} /></button>}>
-          <CaseTable items={cases.slice(0, 4)} onSelect={setSelectedCase} />
+          <CaseTable items={cases.slice(0, 4)} onSelect={(item) => setSelectedCaseId(item.id)} />
         </Panel>
       </>}
 
-      {view === 'Injury cases' && <Panel className="table-panel" title="Injury record register" subtitle={`${filteredCases.length} of ${cases.length} fictional records`}>
+      {view === 'Injury cases' && <Panel className="table-panel" title="Injury record register" subtitle={`${filteredCases.length} of ${cases.length} ${API_MODE === 'demo' ? 'fictional' : 'API/fallback'} records`}>
         <div className="table-toolbar">
           <SearchField value={query} onChange={setQuery} placeholder="Search case, worker or worksite..." />
           <div className="toolbar-filters">
@@ -232,12 +230,12 @@ function InjuryClaimsPage({ search = '' }) {
             <select className="select" aria-label="Filter by case status" value={caseStatusFilter} onChange={(event) => setCaseStatusFilter(event.target.value)}><option>All case statuses</option>{[...new Set(cases.map((item) => item.status))].map((value) => <option key={value}>{value}</option>)}</select>
           </div>
         </div>
-        <CaseTable items={filteredCases} onSelect={setSelectedCase} />
+        <CaseTable items={filteredCases} onSelect={(item) => setSelectedCaseId(item.id)} />
       </Panel>}
 
       {view === 'Insurance & benefits' && <BenefitsView cases={cases} onReviewRoute={showCasesForRoute} />}
 
-      {view === 'Claims' && <Panel className="table-panel" title="Claims management" subtitle={`${filteredClaims.length} of ${claims.length} fictional claims · Status updates are stored locally`}>
+      {view === 'Claims' && <Panel className="table-panel" title="Claims management" subtitle={`${filteredClaims.length} of ${claims.length} ${API_MODE === 'demo' ? 'fictional' : 'API/fallback'} claims · Status updates use the configured service mode`}>
         <div className="table-toolbar">
           <SearchField value={query} onChange={setQuery} placeholder="Search claim, case or worker..." />
           <div className="toolbar-filters"><select className="select" aria-label="Filter by claim status" value={claimStatusFilter} onChange={(event) => setClaimStatusFilter(event.target.value)}><option>All claim statuses</option>{claimStatuses.map((status) => <option key={status}>{status}</option>)}</select></div>
@@ -245,9 +243,9 @@ function InjuryClaimsPage({ search = '' }) {
         <ClaimTable items={filteredClaims} cases={cases} savingClaimId={savingClaimId} onUpdate={updateClaimStatus} onSelect={setSelectedClaim} />
       </Panel>}
 
-      <div className="injury-demo-caution"><ShieldCheck size={16} /><span><strong>Demonstration data only.</strong> Names, case histories and claim statuses are fictional and not connected to live government, employer, insurer or worker records. Possible routes are not a coverage or eligibility decision.</span></div>
+      <div className="injury-demo-caution"><ShieldCheck size={16} /><span><strong>{API_MODE === 'demo' ? 'Demonstration data only.' : 'Verify source and authorization.'}</strong> {API_MODE === 'demo' ? 'Names, case histories and claim statuses are fictional and not connected to live government, employer, insurer or worker records.' : 'The configured API is not evidence that a worker is covered or eligible. Verify all records and decisions with an authorized reviewer.'} Possible routes are not a coverage or eligibility decision.</span></div>
 
-      {selectedCase && <CaseDetails item={selectedCase} onClose={() => setSelectedCase(null)} onOpenPolicy={openPolicyFromCase} />}
+      {selectedCase && <CaseDetails item={selectedCase} onClose={() => setSelectedCaseId(null)} onOpenPolicy={openPolicyFromCase} />}
       {selectedClaim && <ClaimDetails item={selectedClaim} cases={cases} saving={savingClaimId === selectedClaim.id} onStatusChange={updateClaimStatus} onClose={() => setSelectedClaim(null)} />}
     </>
   )
@@ -273,7 +271,7 @@ function ClaimTable({ items, cases, savingClaimId, onUpdate, onSelect }) {
       return <tr key={item.id}>
         <td><strong>{item.id}</strong><small>{linkedCase?.worker ?? 'Worker record unavailable'}</small></td>
         <td>{item.caseId}</td><td>{item.routeName}</td>
-        <td><span className="muted-cell">Not assessed</span><small>Provisional only</small></td><td>{formatDate(item.submitted)}</td>
+        <td><span className="muted-cell">{formatEstimate(item.estimate)}</span><small>Provisional only</small></td><td>{formatDate(item.submitted)}</td>
         <td><div className="claim-status-control"><StatusBadge>{item.status}</StatusBadge><select className="select compact" aria-label={`Update status for ${item.id}`} value={item.status} disabled={savingClaimId === item.id} onChange={(event) => onUpdate(item.id, event.target.value)}>{claimStatuses.map((status) => <option key={status}>{status}</option>)}</select></div></td>
         <td><button className="icon-button row-detail-button" onClick={() => onSelect(item)} aria-label={`View ${item.id}`}><ArrowUpRight size={16} /></button></td>
       </tr>
@@ -320,11 +318,11 @@ function ClaimDetails({ item, cases, saving, onStatusChange, onClose }) {
   const linkedCase = cases.find((caseItem) => caseItem.id === item.caseId)
   return <Modal title="Claim details" onClose={onClose}>
     <div className="injury-detail-head"><div><span className="case-id">{item.id}</span><h3>{item.routeName}</h3><span>Linked case {item.caseId}</span></div><StatusBadge>{item.status}</StatusBadge></div>
-    <div className="claim-detail-facts"><div><small>Worker</small><strong>{linkedCase?.worker ?? 'Worker record unavailable'}</strong></div><div><small>Claim submitted</small><strong>{formatDate(item.submitted)}</strong></div><div><small>Provisional compensation estimate</small><strong>Not assessed</strong><span>Illustrative only; requires evidence and human review</span></div></div>
+    <div className="claim-detail-facts"><div><small>Worker</small><strong>{linkedCase?.worker ?? 'Worker record unavailable'}</strong></div><div><small>Claim submitted</small><strong>{formatDate(item.submitted)}</strong></div><div><small>Provisional compensation estimate</small><strong>{formatEstimate(item.estimate)}</strong><span>Illustrative only; requires evidence and human review</span></div></div>
     <div className="injury-detail-section"><h4>Required documents</h4><ul>{item.documents.map((document) => <li key={document}><FileText size={14} />{document}</li>)}</ul></div>
     <div className="detail-block"><span className="detail-label">FOLLOW-UP ACTION</span><p>{item.followUp}</p></div>
     <label className="form-field status-edit"><span>Update demo claim status</span><select value={item.status} disabled={saving} onChange={(event) => onStatusChange(item.id, event.target.value)}>{claimStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
-    <p className="modal-footnote">Status changes are saved in this browser only; this dashboard is not connected to a claims backend.</p>
+    <p className="modal-footnote">{API_MODE === 'demo' ? 'Status changes are saved in this browser only; this dashboard is not connected to a claims backend.' : 'Status changes use the configured API. In fallback mode, check the workspace notice to confirm whether a local demo fallback was used.'}</p>
   </Modal>
 }
 

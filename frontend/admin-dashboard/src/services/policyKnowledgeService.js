@@ -1,5 +1,8 @@
 import { demoInjuryCases } from '../data/injuryClaimsData.js'
 import { demoPolicyDocuments } from '../data/policyKnowledgeData.js'
+import { apiRequest, createIdempotencyKey, getAllPages } from './apiClient.js'
+import { API_MODE } from '../config.js'
+import { runServiceOperation } from './serviceMode.js'
 
 const uploadsStorageKey = 'shramik-admin-demo-policy-uploads'
 const caseReviewsStorageKey = 'shramik-admin-demo-policy-case-reviews'
@@ -77,15 +80,109 @@ function validateSource(source) {
 
 export const policyKnowledgeService = {
   async getPolicyDocuments() {
-    const uploads = getUploads()
-    return [...demoPolicyDocuments.map(clonePolicy), ...uploads.map(clonePolicy)]
+    return runServiceOperation({
+      service: 'Policy knowledge base',
+      api: async () => {
+        const response = await getAllPages('/policies')
+        return response.items.map((policy) => ({
+          ...policy,
+          workerCategories: Array.isArray(policy.workerCategories) ? policy.workerCategories : [],
+          relatedRoutes: Array.isArray(policy.relatedRoutes) ? policy.relatedRoutes : [],
+        }))
+      },
+      demo: async () => {
+        const uploads = getUploads()
+        return [...demoPolicyDocuments.map(clonePolicy), ...uploads.map(clonePolicy)]
+      },
+    })
   },
 
   async getCaseReviews() {
-    return { ...getReviews() }
+    return API_MODE === 'api' ? {} : { ...getReviews() }
   },
 
   async addPolicyUpload(details) {
+    return runServiceOperation({
+      service: 'Policy knowledge base',
+      api: async () => {
+        if (!(details.file instanceof File)) throw new Error('Select a PDF file to upload.')
+        const source = validateSource(details.source)
+        const metadata = {
+          title: String(details.title ?? '').trim(),
+          issuer: String(details.issuer ?? '').trim(),
+          category: details.category === 'government' ? 'government' : 'private',
+          policyType: String(details.policyType ?? '').trim(),
+          employer: String(details.employer ?? '').trim(),
+          workerCategories: [String(details.workerCategory ?? '').trim()],
+          effectiveDate: details.effectiveDate || null,
+          expiryDate: details.expiryDate || null,
+          sourceUrl: source.sourceUrl,
+          sourceLabel: source.sourceLabel,
+        }
+        const formData = new FormData()
+        formData.append('metadata', JSON.stringify(metadata))
+        formData.append('file', details.file)
+        const response = await apiRequest({
+          method: 'POST',
+          url: '/policies',
+          headers: { 'Idempotency-Key': createIdempotencyKey() },
+          data: formData,
+        })
+        if (!response.data || typeof response.data !== 'object') {
+          throw new Error('The API returned an invalid policy record.')
+        }
+        return {
+          ...response.data,
+          workerCategories: Array.isArray(response.data.workerCategories) ? response.data.workerCategories : [],
+          relatedRoutes: Array.isArray(response.data.relatedRoutes) ? response.data.relatedRoutes : [],
+          fileName: details.file.name,
+          fileSize: details.file.size,
+          isDemoUpload: false,
+        }
+      },
+      demo: () => addDemoPolicyUpload(details),
+    })
+  },
+
+  async markUploadReviewed(policy) {
+    if (typeof policy === 'string') {
+      return markDemoUploadReviewed(policy)
+    }
+
+    return runServiceOperation({
+      service: 'Policy knowledge base',
+      api: async () => {
+        const verificationStatus = policy.category === 'government'
+          ? 'Verified official text'
+          : 'Employer document reviewed'
+        const response = await apiRequest({
+          method: 'PATCH',
+          url: `/policies/${encodeURIComponent(policy.id)}/verification`,
+          data: {
+            verificationStatus,
+            reviewNote: 'Human administrator reviewed the current document version.',
+            version: policy.version,
+          },
+        })
+        if (!response.data || typeof response.data !== 'object') {
+          throw new Error('The API returned an invalid policy verification record.')
+        }
+        return {
+          ...response.data,
+          workerCategories: Array.isArray(response.data.workerCategories) ? response.data.workerCategories : [],
+          relatedRoutes: Array.isArray(response.data.relatedRoutes) ? response.data.relatedRoutes : [],
+        }
+      },
+      demo: () => markDemoUploadReviewed(policy.id),
+    })
+  },
+
+  async markCaseAssessmentReviewed(caseId, policyId) {
+    return markDemoCaseAssessmentReviewed(caseId, policyId)
+  },
+}
+
+async function addDemoPolicyUpload(details) {
     const title = String(details.title ?? '').trim()
     const issuer = String(details.issuer ?? '').trim()
     const policyType = String(details.policyType ?? '').trim()
@@ -135,9 +232,9 @@ export const policyKnowledgeService = {
     uploads.unshift(policy)
     saveStorage(uploadsStorageKey, uploads, 'demo policy metadata')
     return clonePolicy(policy)
-  },
+}
 
-  async markUploadReviewed(id) {
+async function markDemoUploadReviewed(id) {
     const uploads = getUploads()
     const current = uploads.find((item) => item.id === id && item.isDemoUpload)
     if (!current) throw new Error('This uploaded demo document could not be found.')
@@ -145,9 +242,9 @@ export const policyKnowledgeService = {
     const updated = { ...current, verificationStatus: 'Admin review recorded · demo', reviewedAt: new Date().toISOString() }
     saveStorage(uploadsStorageKey, uploads.map((item) => item.id === id ? updated : item), 'demo policy review')
     return clonePolicy(updated)
-  },
+}
 
-  async markCaseAssessmentReviewed(caseId, policyId) {
+async function markDemoCaseAssessmentReviewed(caseId, policyId) {
     const injuryCase = demoInjuryCases.find((item) => item.id === caseId)
     if (!knownCaseIds.has(caseId) || !knownPolicyIds.has(policyId) || !injuryCase?.potentialRoutes.includes(policyId)) {
       throw new Error('This policy is not linked to the selected demonstration injury case.')
@@ -158,5 +255,4 @@ export const policyKnowledgeService = {
     const review = { caseId, policyId, reviewedAt: new Date().toISOString(), status: 'Admin review recorded · demo' }
     saveStorage(caseReviewsStorageKey, { ...reviews, [key]: review }, 'case policy review')
     return { ...review }
-  },
 }

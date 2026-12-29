@@ -7,6 +7,8 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { demoInjuryCases } from '../data/injuryClaimsData.js'
 import { policyDetailSections } from '../data/policyKnowledgeData.js'
 import { policyKnowledgeService } from '../services/policyKnowledgeService.js'
+import { injuryClaimsService } from '../services/injuryClaimsService.js'
+import { API_MODE } from '../config.js'
 import { EmptyState, Modal, PageHeading, Panel, SearchField, StatCard, StatusBadge } from '../components/UI'
 
 const policyTypes = [
@@ -55,6 +57,9 @@ function PolicyKnowledgePage({ search = '' }) {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [policies, setPolicies] = useState([])
+  const [caseRecords, setCaseRecords] = useState(API_MODE === 'demo' ? demoInjuryCases : [])
+  const [caseRecordsSource, setCaseRecordsSource] = useState(API_MODE === 'demo' ? 'demo' : 'unknown')
+  const [caseLoadError, setCaseLoadError] = useState('')
   const [caseReviews, setCaseReviews] = useState({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
@@ -100,9 +105,26 @@ function PolicyKnowledgePage({ search = '' }) {
   const caseId = searchParams.get('case')
   const selectedPolicy = policies.find((item) => item.id === requestedPolicyId) ?? null
 
+  useEffect(() => {
+    let active = true
+    injuryClaimsService.getDashboardData()
+      .then(({ cases, source }) => {
+        if (!active) return
+        setCaseRecords(cases)
+        setCaseRecordsSource(source)
+      })
+      .catch((error) => {
+        if (!active) return
+        setCaseRecords([])
+        setCaseRecordsSource('unavailable')
+        setCaseLoadError(error.message || 'The linked injury record could not be loaded.')
+      })
+    return () => { active = false }
+  }, [])
+
   const caseRecord = useMemo(
-    () => demoInjuryCases.find((item) => item.id === caseId) ?? null,
-    [caseId],
+    () => caseRecords.find((item) => item.id === caseId) ?? null,
+    [caseRecords, caseId],
   )
 
   const availableAuthorities = useMemo(
@@ -142,7 +164,7 @@ function PolicyKnowledgePage({ search = '' }) {
   }, [policies, queryText, categoryFilter, authorityFilter, workerFilter, statusFilter, sortOrder])
 
   const readiness = useMemo(() => {
-    const verified = policies.filter((item) => item.verificationStatus === 'Verified official document').length
+    const verified = policies.filter((item) => ['Verified official document', 'Verified official text'].includes(item.verificationStatus)).length
     const pending = policies.filter(policyNeedsReview).length
     const expired = policies.filter((item) => item.expiryDate && item.expiryDate < currentDate).length
     const awaitingIndexing = policies.filter((item) => !item.indexedAt).length
@@ -173,15 +195,25 @@ function PolicyKnowledgePage({ search = '' }) {
     setPolicies((current) => [added, ...current])
     setUploadOpen(false)
     setPolicyLocation(added.id)
-    setNotice({ type: 'success', message: 'Demo metadata saved in this browser. The PDF was not uploaded or indexed.' })
+    setNotice({
+      type: 'success',
+      message: added.isDemoUpload
+        ? 'Demo metadata saved in this browser. The PDF was not uploaded or indexed.'
+        : 'The policy record was sent to the configured backend. Verify its storage and indexing state before relying on it.',
+    })
   }
 
   async function markUploadReviewed(policy) {
     setSavingPolicyId(policy.id)
     try {
-      const updated = await policyKnowledgeService.markUploadReviewed(policy.id)
+      const updated = await policyKnowledgeService.markUploadReviewed(policy)
       setPolicies((current) => current.map((item) => item.id === updated.id ? updated : item))
-      setNotice({ type: 'success', message: 'Administrator review marker saved locally. This is not official verification.' })
+      setNotice({
+        type: 'success',
+        message: updated.isDemoUpload
+          ? 'Administrator review marker saved locally. This is not official verification.'
+          : 'Human document review recorded by the backend. This does not confirm worker coverage or claim eligibility.',
+      })
     } catch (error) {
       setNotice({ type: 'error', message: error.message || 'The demo review status could not be updated.' })
     } finally {
@@ -204,9 +236,9 @@ function PolicyKnowledgePage({ search = '' }) {
   }
 
   function navigateToInjuryCase(policy) {
-    const firstCase = caseRecord?.potentialRoutes.includes(policy.id)
+    const firstCase = caseRecord?.potentialRoutes?.includes(policy.id)
       ? caseRecord
-      : demoInjuryCases.find((item) => item.potentialRoutes.includes(policy.id))
+      : caseRecords.find((item) => item.potentialRoutes?.includes(policy.id))
     if (!firstCase) {
       setNotice({ type: 'error', message: 'No demonstration injury case is linked to this policy route.' })
       return
@@ -239,6 +271,8 @@ function PolicyKnowledgePage({ search = '' }) {
         description="Find official source references and review employer-provided policy metadata."
         actions={<button className="button primary" onClick={() => setUploadOpen(true)}><FilePlus2 size={17} /> Add document</button>}
       />
+      {caseId && !caseRecord && caseLoadError && <div className="inline-notice error" role="alert">{caseLoadError} The policy record can still be reviewed independently.</div>}
+      {!caseId && caseLoadError && <div className="inline-notice error" role="alert">Injury-case linkage is unavailable: {caseLoadError} The policy library remains available.</div>}
 
       {notice && <div className={`inline-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'} aria-live="polite">
         {notice.type === 'error' ? <AlertTriangle size={17} /> : <Check size={17} />}
@@ -248,14 +282,14 @@ function PolicyKnowledgePage({ search = '' }) {
 
       <div className="policy-trust-banner">
         <ShieldAlert size={20} />
-        <div><strong>Reference and demo metadata only</strong><p>Official policy text has not been analyzed here. Uploaded PDFs are not sent to a backend, retained, or indexed for AI retrieval. Never infer worker coverage or eligibility from these records.</p></div>
+        <div><strong>{API_MODE === 'demo' ? 'Reference and demo metadata only' : 'Backend records still require verification'}</strong><p>{API_MODE === 'demo' ? 'Official policy text has not been analyzed here. Uploaded PDFs are not sent to a backend, retained, or indexed for AI retrieval.' : 'Use the returned verification and indexing metadata; an API record alone does not establish worker coverage or eligibility.'} Never infer worker coverage or eligibility from these records.</p></div>
       </div>
 
       <Panel
         className="policy-readiness-panel"
         title="AI knowledge-base readiness"
-        subtitle="Metadata-only readiness view · RAG and backend integrations are not connected"
-        action={<span className="policy-readiness-state"><span /> Demo metadata</span>}
+        subtitle={API_MODE === 'demo' ? 'Metadata-only readiness view · RAG and backend integrations are not connected' : 'Readiness is derived from backend metadata; indexing is not inferred by this dashboard'}
+        action={<span className="policy-readiness-state"><span /> {API_MODE === 'demo' ? 'Demo metadata' : 'API metadata'}</span>}
       >
         <div className="policy-readiness-grid">
           <StatCard label="Policy documents" value={readiness.total} icon={FileText} />
@@ -316,6 +350,7 @@ function PolicyKnowledgePage({ search = '' }) {
         onMarkUploadReviewed={() => markUploadReviewed(selectedPolicy)}
         onMarkCaseReviewed={() => markCaseReviewed(selectedPolicy)}
         onNavigateToCase={() => navigateToInjuryCase(selectedPolicy)}
+        allowLocalCaseReview={caseRecordsSource === 'demo'}
       />}
     </>
   )
@@ -362,6 +397,7 @@ function PolicyDetails({
   onMarkUploadReviewed,
   onMarkCaseReviewed,
   onNavigateToCase,
+  allowLocalCaseReview,
 }) {
   return (
     <Modal title="Policy record details" onClose={onClose} size="wide-modal">
@@ -390,7 +426,7 @@ function PolicyDetails({
         {policy.sourceUrl && <a href={policy.sourceUrl} target="_blank" rel="noreferrer" className="button secondary compact">Open source <ArrowUpRight size={14} /></a>}
       </div>
 
-      {policy.fileName && <div className="policy-upload-note"><FileText size={16} /><span><strong>Demo upload metadata:</strong> {policy.fileName} · {(policy.fileSize / 1024).toFixed(0)} KB. The file contents are not stored in this dashboard.</span></div>}
+      {policy.fileName && <div className="policy-upload-note"><FileText size={16} /><span><strong>{policy.isDemoUpload ? 'Demo upload metadata:' : 'Uploaded document:'}</strong> {policy.fileName}{Number.isFinite(policy.fileSize) ? ` · ${(policy.fileSize / 1024).toFixed(0)} KB` : ''}. {policy.isDemoUpload ? 'The file contents are not stored in this dashboard.' : 'Use the authorized backend file route to access the stored document.'}</span></div>}
 
       <div className="policy-detail-sections">
         {policyDetailSections.map((section) => (
@@ -407,14 +443,17 @@ function PolicyDetails({
           injuryCase={caseRecord}
           review={caseReview}
           saving={savingCaseReview}
+          allowLocalReview={allowLocalCaseReview}
           onMarkReviewed={onMarkCaseReviewed}
           onNavigateToCase={onNavigateToCase}
         />
       )}
 
-      {policy.isDemoUpload && policy.verificationStatus === 'Pending verification' && (
+      {(policy.isDemoUpload || (API_MODE !== 'demo' && policy.fileId))
+        && ['Pending verification', 'Source checked · text not reviewed'].includes(policy.verificationStatus)
+        && (
         <div className="policy-review-action">
-          <div><strong>Administrator review marker</strong><span>Record that a human reviewed the original document outside this metadata-only demo. This does not verify coverage or official terms.</span></div>
+          <div><strong>Administrator document review</strong><span>Record a human review of this document version. This does not establish worker coverage, eligibility, or claim approval.</span></div>
           <button className="button primary" disabled={savingPolicy} onClick={onMarkUploadReviewed}>
             {savingPolicy ? 'Saving…' : <><Check size={16} /> Mark review recorded</>}
           </button>
@@ -427,8 +466,8 @@ function PolicyDetails({
   )
 }
 
-function CasePolicyAssessment({ policy, injuryCase, review, saving, onMarkReviewed, onNavigateToCase }) {
-  const isLinked = injuryCase.potentialRoutes.includes(policy.id)
+function CasePolicyAssessment({ policy, injuryCase, review, saving, allowLocalReview, onMarkReviewed, onNavigateToCase }) {
+  const isLinked = injuryCase.potentialRoutes?.includes(policy.id)
   return (
     <section className="case-policy-assessment">
       <div className="case-policy-heading">
@@ -438,18 +477,18 @@ function CasePolicyAssessment({ policy, injuryCase, review, saving, onMarkReview
       <div className="case-policy-facts">
         <div><span>Injury case</span><strong>{injuryCase.id} · {injuryCase.worker}</strong></div>
         <div><span>Employer / worksite</span><strong>{injuryCase.employer} · {injuryCase.worksite}</strong></div>
-        <div><span>Possible route match</span><strong>{isLinked ? 'Listed as a possible route in the demo case' : 'No route match recorded'}</strong></div>
+        <div><span>Possible route match</span><strong>{isLinked ? 'Listed as a possible route for review' : 'No route match recorded'}</strong></div>
       </div>
       <div className="case-policy-note"><Sparkles size={16} /><span><strong>Preliminary case note — not policy wording</strong>{injuryCase.policyClause}</span></div>
       <div className="case-policy-documents">
-        <div><h5>Missing case documents</h5><ul>{injuryCase.missingDocuments.map((item) => <li key={item}><Clock3 size={14} />{item}</li>)}</ul></div>
-        <div><h5>Documents noted on case</h5><ul>{injuryCase.policyDocuments.map((item) => <li key={item}><FileCheck2 size={14} />{item}</li>)}</ul></div>
+        <div><h5>Missing case documents</h5><ul>{(injuryCase.missingDocuments ?? []).map((item) => <li key={item}><Clock3 size={14} />{item}</li>)}</ul></div>
+        <div><h5>Documents noted on case</h5><ul>{(injuryCase.policyDocuments ?? []).map((item) => <li key={item}><FileCheck2 size={14} />{item}</li>)}</ul></div>
       </div>
-      <div className="case-policy-safety"><ShieldAlert size={16} /><span>Coverage and eligibility remain unverified. A review marker records only that an administrator reviewed this demo association; it never approves a claim.</span></div>
+      <div className="case-policy-safety"><ShieldAlert size={16} /><span>Coverage and eligibility remain unverified. Case-policy review markers are local demo-only; they never approve a claim.</span></div>
       <div className="case-policy-actions">
         <button className="button secondary compact" onClick={onNavigateToCase}>Open injury case <ArrowUpRight size={14} /></button>
         {!review
-          ? <button className="button primary compact" onClick={onMarkReviewed} disabled={saving}>{saving ? 'Saving…' : <><Check size={15} /> Mark assessment reviewed</>}</button>
+          ? <button className="button primary compact" onClick={onMarkReviewed} disabled={saving || !allowLocalReview}>{saving ? 'Saving…' : allowLocalReview ? <><Check size={15} /> Mark assessment reviewed locally</> : 'Backend review route not defined'}</button>
           : <span className="policy-review-local">Reviewed locally · {formatDate(review.reviewedAt)}</span>}
       </div>
     </section>
@@ -485,7 +524,7 @@ function PolicyUploadModal({ onClose, onSubmit }) {
     }
     setSaving(true)
     try {
-      await onSubmit({ ...form, fileName: file.name, fileSize: file.size })
+      await onSubmit({ ...form, file, fileName: file.name, fileSize: file.size })
     } catch (uploadError) {
       setError(uploadError.message || 'The demo document metadata could not be saved.')
     } finally {
@@ -495,7 +534,7 @@ function PolicyUploadModal({ onClose, onSubmit }) {
 
   return (
     <Modal title="Add policy document" onClose={onClose} size="wide-modal">
-      <div className="policy-upload-disclaimer"><UploadCloud size={18} /><span><strong>Demo upload only.</strong> The selected PDF is not transferred, stored, or indexed. Only its filename and the metadata below are saved in this browser.</span></div>
+      <div className="policy-upload-disclaimer"><UploadCloud size={18} /><span><strong>{API_MODE === 'demo' ? 'Demo upload only.' : API_MODE === 'api' ? 'Backend upload mode.' : 'API upload with demo fallback.'}</strong> {API_MODE === 'demo' ? 'The selected PDF is not transferred, stored, or indexed. Only its filename and metadata are saved in this browser.' : API_MODE === 'api' ? 'The PDF will be sent to the configured backend. Storage and indexing depend on the backend response.' : 'The PDF is sent only if the documented endpoint is available; local fallback stores metadata only. Check the workspace notice after saving.'}</span></div>
       <form className="policy-upload-form" onSubmit={submit}>
         <label className="policy-file-picker"><input type="file" accept="application/pdf,.pdf" onChange={(event) => setFile(event.target.files?.[0] ?? null)} /><span><UploadCloud size={21} /><strong>{file?.name ?? 'Choose a PDF policy document'}</strong><small>Policy, insurance certificate, policy schedule, claim form, or government notification</small></span></label>
         <div className="policy-form-grid">
@@ -510,7 +549,7 @@ function PolicyUploadModal({ onClose, onSubmit }) {
           <label className="form-field full"><span>Source URL or reference *</span><input name="source" value={form.source} onChange={updateField} required maxLength={500} placeholder="Official source URL or employer-provided reference" /></label>
         </div>
         {error && <div className="inline-notice error" role="alert"><AlertTriangle size={16} />{error}</div>}
-        <div className="policy-upload-footer"><span>Uploaded metadata will be marked pending verification.</span><div><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : <><FilePlus2 size={16} /> Save demo metadata</>}</button></div></div>
+        <div className="policy-upload-footer"><span>Uploaded metadata will be marked pending verification.</span><div><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button type="submit" className="button primary" disabled={saving}>{saving ? 'Saving…' : <><FilePlus2 size={16} /> {API_MODE === 'demo' ? 'Save demo metadata' : 'Upload document'}</>}</button></div></div>
       </form>
     </Modal>
   )

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { AlertTriangle, RefreshCw, X } from 'lucide-react'
 
 export function PageHeading({ eyebrow, title, description, actions }) {
   return (
@@ -170,4 +170,18 @@ export function SearchField({ value, onChange, placeholder = 'Search...' }) {
 
 export function EmptyState({ title, detail }) {
   return <div className="empty-state"><strong>{title}</strong><span>{detail}</span></div>
+}
+
+export function LoadingState({ label = 'Loading data…' }) {
+  return <div className="page-loading" role="status">{label}</div>
+}
+
+export function ErrorState({ message, onRetry }) {
+  return (
+    <div className="inline-notice error" role="alert">
+      <AlertTriangle size={16} />
+      <span>{message}</span>
+      {onRetry && <button className="button secondary compact" onClick={onRetry}><RefreshCw size={14} /> Retry</button>}
+    </div>
+  )
 }

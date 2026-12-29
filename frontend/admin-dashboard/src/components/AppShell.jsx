@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -8,6 +8,7 @@ import {
 import { demoComplaints, demoProjects, demoWorkers } from '../data/mockData'
 import { demoClaims, demoInjuryCases } from '../data/injuryClaimsData'
 import { demoPolicyDocuments } from '../data/policyKnowledgeData'
+import { API_BASE_URL, API_FALLBACK_EVENT, API_MODE } from '../config.js'
 
 const OverviewPage = lazy(() => import('../pages/OverviewPage'))
 const WorkersPage = lazy(() => import('../pages/WorkersPage'))
@@ -87,7 +88,18 @@ function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [fallbackServices, setFallbackServices] = useState([])
   const pageTitle = getPageTitle(location.pathname)
+
+  useEffect(() => {
+    function showFallbackWarning(event) {
+      const service = event.detail?.service || 'A dashboard service'
+      setFallbackServices((current) => current.includes(service) ? current : [...current, service])
+    }
+
+    window.addEventListener(API_FALLBACK_EVENT, showFallbackWarning)
+    return () => window.removeEventListener(API_FALLBACK_EVENT, showFallbackWarning)
+  }, [])
 
   function toggleTheme() {
     const next = theme === 'light' ? 'dark' : 'light'
@@ -174,7 +186,19 @@ function AppShell() {
           </div>
         </header>
         <main className="main-content">
-          <div className="demo-banner"><span className="demo-dot" /> Demonstration workspace <span>·</span> Synthetic data only — not connected to live government records</div>
+          <div className="demo-banner" role="status">
+            <span className="demo-dot" />
+            {API_MODE === 'demo'
+              ? <>Demonstration workspace <span>·</span> Synthetic data only — not connected to live government records</>
+              : API_MODE === 'api'
+                ? <>API integration mode <span>·</span> Service-backed pages call {API_BASE_URL}; static demo sections remain synthetic</>
+                : <>API with demo fallback <span>·</span> Unavailable documented endpoints may use local demo data</>}
+          </div>
+          {fallbackServices.length > 0 && (
+            <div className="inline-notice error api-fallback-notice" role="alert">
+              <span>{fallbackServices.join(', ')} could not reach a documented API endpoint. Local demo data/fallback is active; affected changes may be saved only in this browser.</span>
+            </div>
+          )}
           <Suspense fallback={<div className="page-loading">Preparing your workspace…</div>}>
             <div className="page-transition" key={location.pathname}>
               <Routes>
