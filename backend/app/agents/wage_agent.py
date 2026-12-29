@@ -9,6 +9,11 @@ class WageAgent(GeminiAgent):
         self, query: str, context: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         context = context or {}
+        missing_amounts = [
+            field
+            for field in ("expected_amount", "received_amount")
+            if context.get(field) is None
+        ]
         calculation = self._calculate_discrepancy(context)
         if isinstance(calculation, dict) and calculation.get("ok") is False:
             return calculation
@@ -16,14 +21,20 @@ class WageAgent(GeminiAgent):
         prompt = self._prompt(
             "Analyze the worker's wage question and identify any possible "
             "discrepancy using only the supplied facts. Return keys: category, "
-            "summary, possible_discrepancy, recommended_next_step. If amounts "
-            "are missing, say so instead of estimating.",
+            "summary, possible_discrepancy, recommended_next_step, "
+            "missing_information. If amounts are missing, list them as missing "
+            "instead of estimating.",
             query,
             context,
         )
         result = self.generate_json(agent="wage", prompt=prompt)
-        if result["ok"] and calculation is not None:
-            result["data"]["calculation"] = calculation
+        if result["ok"]:
+            if missing_amounts:
+                result["data"]["missing_information"] = missing_amounts
+            else:
+                result["data"].setdefault("missing_information", [])
+            if calculation is not None:
+                result["data"]["calculation"] = calculation
         return result
 
     @staticmethod
@@ -32,12 +43,9 @@ class WageAgent(GeminiAgent):
     ) -> dict[str, str] | dict[str, Any] | None:
         expected = context.get("expected_amount")
         received = context.get("received_amount")
-        if expected is None or received is None:
-            return None
-
         try:
-            expected_amount = Decimal(str(expected))
-            received_amount = Decimal(str(received))
+            expected_amount = Decimal(str(expected)) if expected is not None else None
+            received_amount = Decimal(str(received)) if received is not None else None
         except (InvalidOperation, ValueError):
             return GeminiAgent._error(
                 "wage",
@@ -45,12 +53,26 @@ class WageAgent(GeminiAgent):
                 "expected_amount and received_amount must be valid numbers.",
             )
 
-        if not expected_amount.is_finite() or not received_amount.is_finite():
+        if any(
+            amount is not None and not amount.is_finite()
+            for amount in (expected_amount, received_amount)
+        ):
             return GeminiAgent._error(
                 "wage",
                 "invalid_wage_amount",
                 "expected_amount and received_amount must be finite numbers.",
             )
+        if any(
+            amount is not None and amount < 0
+            for amount in (expected_amount, received_amount)
+        ):
+            return GeminiAgent._error(
+                "wage",
+                "invalid_wage_amount",
+                "expected_amount and received_amount must not be negative.",
+            )
+        if expected_amount is None or received_amount is None:
+            return None
 
         difference = expected_amount - received_amount
         if difference > 0:
@@ -65,4 +87,6 @@ class WageAgent(GeminiAgent):
             "difference": str(difference),
             "currency": str(context.get("currency", "INR")),
             "status": status,
+            "source": "worker_provided_amounts",
+            "independently_verified": False,
         }

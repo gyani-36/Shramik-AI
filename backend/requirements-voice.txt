@@ -1,0 +1,5 @@
+# Optional voice dependencies. Versions reflect previously resolved package
+# metadata only; they do not establish native Python 3.14/Windows runtime support.
+av==19.1.0
+faster-whisper==1.2.1
+piper-tts==1.9.3

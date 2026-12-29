@@ -7,6 +7,7 @@ from app.config import settings
 
 
 logger = logging.getLogger(__name__)
+GEMINI_TIMEOUT_MS = 60_000
 
 
 class GeminiAgent:
@@ -37,22 +38,30 @@ class GeminiAgent:
             if self._client is None:
                 try:
                     from google import genai
+                    from google.genai import types
                 except ImportError:
-                    logger.exception("google-genai is unavailable")
+                    logger.error("google-genai is unavailable")
                     return self._error(
                         agent,
                         "missing_dependency",
                         "The google-genai package is not installed.",
                     )
-                self._client = genai.Client(api_key=self.api_key)
+                self._client = genai.Client(
+                    api_key=self.api_key,
+                    http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS),
+                )
 
             response = self._client.models.generate_content(
                 model=self.model,
                 contents=prompt,
                 config={"response_mime_type": "application/json"},
             )
-        except Exception:
-            logger.exception("Gemini request failed for %s", agent)
+        except Exception as exc:
+            logger.error(
+                "Gemini request failed for %s (%s)",
+                agent,
+                type(exc).__name__,
+            )
             return self._error(
                 agent,
                 "gemini_request_failed",
