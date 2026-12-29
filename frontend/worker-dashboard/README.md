@@ -1,16 +1,56 @@
-# React + Vite
+# Shramik AI · Worker Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Responsive worker-portal interface built with React, Vite, Tailwind CSS, and
+lucide-react. Its visual tokens and layout follow the Admin Dashboard.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+From the repository root in PowerShell:
 
-## React Compiler
+```powershell
+npm --prefix frontend/worker-dashboard install
+npm --prefix frontend/worker-dashboard run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+The Vite development server uses port `5174`. Set `VITE_API_BASE_URL` in the
+worker dashboard's local environment when the backend is hosted elsewhere.
+The default base URL is `http://localhost:8000`.
 
-## Expanding the Oxlint configuration
+## Integration status
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+The only backend route currently implemented in this repository is `GET
+/health`. The worker dashboard uses it to report backend reachability; a
+healthy response does not mean worker records or writes are integrated.
+There is no `docs/api-contract.md` in the repository and no implemented worker
+identity, authentication, profile, attendance, wage, complaint, evidence,
+injury, welfare, or notification API. The backend has no registered routers,
+worker models, or complaint lifecycle yet.
+
+Consequently:
+
+- All profile, wage, attendance, and complaint status data in the UI is
+  synthetic and explicitly labelled as sample/demo data.
+- The complaint form validates and previews a draft. Confirmation surfaces
+  that submission is unavailable; it does not create an ID, persist a record,
+  or upload evidence.
+- Selected evidence and assistant transcripts stay in page memory only.
+- The voice input uses the browser's Web Speech recognition interface when
+  available. Browser support and speech-provider handling vary. No AI response
+  service, text-to-speech provider, or audio playback is configured.
+- The assistant does not send messages to a server or fabricate AI answers.
+- Worker authentication and authorization are not implemented. Do not use
+  this demo for real worker or sensitive medical information.
+- No verified welfare-scheme or legal-policy source is configured, so the UI
+  intentionally does not make benefit or eligibility claims.
+
+To complete shared Admin/Worker workflows, the backend/API contract must first
+define authenticated worker identity, record ownership, read/write APIs,
+complaint and injury lifecycles, evidence handling, and notification updates.
+Do not add client calls for undocumented endpoints.
+
+## Validate
+
+```powershell
+npm --prefix frontend/worker-dashboard run lint
+npm --prefix frontend/worker-dashboard run build
+```
