@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowUpRight, Check, Clock3, FileCheck2, ShieldAlert, UserRound } from 'lucide-react'
 import { demoComplaints } from '../data/mockData'
 import { adminService } from '../services/adminService'
 import { EmptyState, Modal, PageHeading, Panel, SearchField, StatusBadge } from '../components/UI'
 
 const priorityOrder = { Urgent: 0, High: 1, Medium: 2, Low: 3 }
+const complaintStatuses = ['Pending', 'Under Review', 'Resolved']
 
 function ComplaintsPage({ search = '' }) {
   const [complaints, setComplaints] = useState(demoComplaints)
@@ -13,7 +14,16 @@ function ComplaintsPage({ search = '' }) {
   const [priorityFilter, setPriorityFilter] = useState('All priorities')
   const [selected, setSelected] = useState(null)
   const [notice, setNotice] = useState('')
-  useEffect(() => { adminService.getComplaints().then(setComplaints) }, [])
+  const [savingComplaintId, setSavingComplaintId] = useState(null)
+  const noticeTimer = useRef(null)
+
+  useEffect(() => {
+    adminService.getComplaints()
+      .then(setComplaints)
+      .catch((error) => setNotice({ type: 'error', message: error.message }))
+  }, [])
+
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), [])
   const filtered = useMemo(() => complaints
     .filter((item) => {
       const q = `${search} ${query}`.trim().toLowerCase()
@@ -23,23 +33,49 @@ function ComplaintsPage({ search = '' }) {
     })
     .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]), [complaints, search, query, statusFilter, priorityFilter])
 
+  function showNotice(nextNotice) {
+    window.clearTimeout(noticeTimer.current)
+    setNotice(nextNotice)
+    if (nextNotice.type === 'success') {
+      noticeTimer.current = window.setTimeout(() => setNotice(''), 3000)
+    }
+  }
+
   async function updateStatus(id, nextStatus) {
-    const updated = await adminService.updateComplaintStatus(id, nextStatus)
-    setComplaints((items) => items.map((item) => item.id === id ? updated : item))
-    setSelected((item) => item?.id === id ? updated : item)
-    setNotice(`${id} marked ${nextStatus.toLowerCase()}.`)
-    window.setTimeout(() => setNotice(''), 3000)
+    if (!complaintStatuses.includes(nextStatus)) {
+      showNotice({ type: 'error', message: `“${nextStatus}” is not a valid complaint status.` })
+      return
+    }
+
+    setSavingComplaintId(id)
+    try {
+      const updated = await adminService.updateComplaintStatus(id, nextStatus)
+      setComplaints((items) => items.map((item) => (
+        item.id === updated.id ? { ...item, status: updated.status } : item
+      )))
+      setSelected((item) => item?.id === updated.id
+        ? { ...item, status: updated.status }
+        : item)
+      showNotice({
+        type: 'success',
+        message: `${id} marked ${nextStatus.toLowerCase()}. Saved in this browser only.`,
+      })
+    } catch (error) {
+      showNotice({ type: 'error', message: error.message || 'The complaint status could not be updated.' })
+    } finally {
+      setSavingComplaintId(null)
+    }
   }
 
   return (
     <>
       <PageHeading eyebrow="WORKER VOICE & SAFEGUARDING" title="Complaints & grievances" description="Review concerns submitted by workers and record follow-up actions." actions={<span className="confidential-label"><ShieldAlert size={15} /> Confidential case handling</span>} />
-      {notice && <div className="inline-notice"><Check size={16} />{notice}</div>}
+      {notice && <div className={`inline-notice ${notice.type}`} role={notice.type === 'error' ? 'alert' : 'status'} aria-live="polite">{notice.type === 'error' ? <AlertTriangle size={16} /> : <Check size={16} />}{notice.message}</div>}
       <div className="complaint-summary-grid">
         <div className="complaint-summary urgent"><AlertTriangle size={18} /><span><small>Urgent review</small><strong>{complaints.filter((item) => item.priority === 'Urgent' && item.status !== 'Resolved').length}</strong></span></div>
-        <div className="complaint-summary pending"><Clock3 size={18} /><span><small>Awaiting action</small><strong>{complaints.filter((item) => item.status === 'Pending').length}</strong></span></div>
+        <div className="complaint-summary pending"><Clock3 size={18} /><span><small>Pending</small><strong>{complaints.filter((item) => item.status === 'Pending').length}</strong></span></div>
         <div className="complaint-summary review"><FileCheck2 size={18} /><span><small>Under review</small><strong>{complaints.filter((item) => item.status === 'Under Review').length}</strong></span></div>
-        <div className="complaint-summary resolved"><Check size={18} /><span><small>Resolved this month</small><strong>34</strong></span></div>
+        <div className="complaint-summary resolved"><Check size={18} /><span><small>Resolved</small><strong>{complaints.filter((item) => item.status === 'Resolved').length}</strong></span></div>
       </div>
       <Panel className="table-panel complaint-register" title="Complaint register" subtitle={`${filtered.length} demonstration complaints · Prioritized for review`}>
         <div className="table-toolbar">
@@ -58,8 +94,8 @@ function ComplaintsPage({ search = '' }) {
         <div className="detail-block"><span className="detail-label">WORKER DESCRIPTION</span><p>{selected.description}</p></div>
         <div className="ai-review-box"><div><span className="ai-spark">✦</span><strong>Preliminary AI analysis</strong></div><p>{selected.analysis}</p><small>Review the source records and worker’s account before making a decision.</small></div>
         <div className="evidence-row"><span><FileCheck2 size={16} /> Evidence submitted</span><StatusBadge>{selected.evidence ? 'Available' : 'Not available'}</StatusBadge></div>
-        <label className="form-field status-edit"><span>Case status</span><select value={selected.status} onChange={(event) => updateStatus(selected.id, event.target.value)}><option>Pending</option><option>Under Review</option><option>Resolved</option></select></label>
-        <p className="modal-footnote">Demonstration case only. Status changes are stored locally for this session.</p>
+        <label className="form-field status-edit"><span>Case status</span><select value={selected.status} disabled={savingComplaintId === selected.id} onChange={(event) => updateStatus(selected.id, event.target.value)}>{complaintStatuses.map((status) => <option key={status}>{status}</option>)}</select></label>
+        <p className="modal-footnote">Demonstration case only. Status changes are saved in this browser, not to a backend.</p>
       </Modal>}
     </>
   )
