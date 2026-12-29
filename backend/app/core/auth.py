@@ -24,6 +24,8 @@ class Principal:
     subject: str
     role: Role
     project_ids: frozenset[str]
+    account_id: str
+    worker_id: str | None
 
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -62,11 +64,18 @@ def get_current_principal(
         ) from error
 
     project_ids = claims.get("projectIds", [])
+    account_id = claims.get("accountId", subject)
+    worker_id = claims.get("workerId")
     if (
         not isinstance(subject, str)
         or not subject.strip()
+        or not isinstance(account_id, str)
+        or not account_id.strip()
         or not isinstance(project_ids, list)
         or any(not isinstance(project_id, str) for project_id in project_ids)
+        or (worker_id is not None and not isinstance(worker_id, str))
+        or (role == Role.WORKER and worker_id not in {None, subject})
+        or (role != Role.WORKER and worker_id is not None)
     ):
         raise ApiError(
             401,
@@ -78,6 +87,8 @@ def get_current_principal(
         subject=subject,
         role=role,
         project_ids=frozenset(project_ids),
+        account_id=account_id,
+        worker_id=worker_id or (subject if role == Role.WORKER else None),
     )
 
 

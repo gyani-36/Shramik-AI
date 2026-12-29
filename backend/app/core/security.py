@@ -31,21 +31,42 @@ def create_access_token(
     *,
     role: str | None = None,
     project_ids: list[str] | None = None,
+    account_id: str | None = None,
+    worker_id: str | None = None,
 ) -> str:
     signing_key = _signing_key()
     if not subject.strip():
         raise ValueError("Token subject must not be empty.")
 
-    expires_at = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
-    )
-    claims: dict[str, Any] = {"sub": subject, "exp": expires_at}
+    issued_at = datetime.now(timezone.utc)
+    lifetime = expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
+    if lifetime.total_seconds() <= 0:
+        raise ValueError("Access-token lifetime must be positive.")
+    claims: dict[str, Any] = {
+        "sub": subject,
+        "exp": issued_at + lifetime,
+        "iat": issued_at,
+        "iss": settings.jwt_issuer,
+        "aud": settings.jwt_audience,
+        "accountId": account_id or subject,
+    }
     if role is not None:
         claims["role"] = role
+    if worker_id is not None:
+        claims["workerId"] = worker_id
+    elif role == "worker":
+        claims["workerId"] = subject
     if project_ids is not None:
         claims["projectIds"] = project_ids
     return jwt.encode(claims, signing_key, algorithm=_JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    return jwt.decode(token, _signing_key(), algorithms=[_JWT_ALGORITHM])
+    return jwt.decode(
+        token,
+        _signing_key(),
+        algorithms=[_JWT_ALGORITHM],
+        audience=settings.jwt_audience,
+        issuer=settings.jwt_issuer,
+        options={"require": ["sub", "exp", "iat", "iss", "aud"]},
+    )

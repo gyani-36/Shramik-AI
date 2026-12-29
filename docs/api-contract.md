@@ -93,15 +93,17 @@ API property names are `camelCase`, matching the current JavaScript data/view mo
 
 ## 4. Authentication, roles and privacy
 
-### Proposed authentication
+### Current implementation and production authentication
 
 - Worker sign-in: phone-based one-time code flow through the proposed worker OTP routes below. Verify OTP server-side; never accept a worker ID or phone number alone as proof of identity.
 - If an OTP-verified phone has no linked worker profile, issue only a short-lived registration-scoped token with permission to create/read its registration state; do not grant access to worker records until the profile is approved/activated.
 - Admin sign-in: use the deployment's approved identity provider (OIDC/SSO preferred). The provider issues/validates the access token; do not create an insecure hardcoded admin password flow.
 - Tokens are short-lived bearer access tokens. Refresh/revocation policy and OTP provider are unresolved deployment choices; see §14.
-- Suggested token claims: `sub`, `role`, optional `workerId`, optional `projectIds`, `iat`, `exp`, `iss`, and `aud`. The backend—not UI claims—enforces authorization.
+- Production worker OTP and admin OIDC remain proposed. For local integration testing only, the backend implements a demo username/password flow guarded by `APP_ENV=development` and `DEMO_AUTH_ENABLED=true`; the flag defaults to false and configuration rejects enabling it in staging/production. It authenticates only the configured demo admin or one configured, existing worker. It is not a substitute for OTP, OIDC, account provisioning, or production authentication.
+- Demo passwords are verified against Argon2 hashes configured server-side; no plaintext password is stored in the database or `.env`. Roles and worker identity come from server configuration and the linked worker record, not from request fields. The demo worker token is scoped to that worker's ID. Demo mode requires a non-empty `SECRET_KEY`.
+- Issued JWTs use HS256 and require `sub`, `iat`, `exp`, `iss`, and `aud`; the configured issuer and audience are validated on every protected request. Tokens also include the trusted `role`, `accountId`, and, for workers, `workerId`; supervisor tokens may include `projectIds`.
 
-The current resource API validates signed bearer tokens containing `sub` and `role` (and `projectIds` for `site_supervisor`) and enforces the route scopes documented below. It does **not** implement OTP, OIDC, identity provisioning, token issuance, refresh, revocation, or issuer/audience validation. The local token helper is not a sign-in flow; production integration must connect a trusted issuer before deployment. No route accepts an unsigned role or worker ID as proof of identity.
+The API implements `POST /api/v1/auth/token` and authenticated `GET /api/v1/me` for the gated development demo flow. Resource routes validate signed bearer tokens and enforce the route scopes documented below. The API does **not** implement worker OTP, admin OIDC, production identity provisioning, refresh, revocation, rate limiting, or tenant provisioning. Connect trusted production identity providers before deployment. No route accepts an unsigned role or worker ID as proof of identity.
 
 ### Roles
 
@@ -300,9 +302,10 @@ Rows marked **Implemented** are currently available in the FastAPI backend. All 
 | Method and path | State | Access / owner | Request fields | Response fields |
 |---|---|---|---|---|
 | `GET /health` | **Implemented** | Public / Backend | None | Existing `status` (`ok`) |
+| `POST /api/v1/auth/token` | **Implemented (development demo only)** | Public; only when `APP_ENV=development` and `DEMO_AUTH_ENABLED=true` / Backend | `username`, `password` | `accessToken`, `tokenType`, `expiresIn` (seconds), minimal `user` |
 | `POST /api/v1/auth/worker/otp/request` | Proposed | Public; rate-limited / Backend | `phone`, `language` | `challengeId`, `expiresInSeconds`; never returns OTP |
 | `POST /api/v1/auth/worker/otp/verify` | Proposed | Public with challenge / Backend | `challengeId`, `code` | `accessToken`, `tokenType`, `expiresInSeconds`, minimal `worker` or `registrationRequired` |
-| `GET /api/v1/me` | Proposed | Any authenticated role / Backend | None | `id`, `role`, optional `workerId`, `language`, scoped `projectIds` |
+| `GET /api/v1/me` | **Implemented** | Any authenticated role / Backend | Bearer token | `id`, `role`, optional `workerId`, `language`, scoped `projectIds` |
 | `POST /api/v1/workers/registrations` | Proposed | Worker OTP-authenticated / Backend | Registration fields from §5.1 | Worker resource, `registrationStatus` |
 | `GET /api/v1/workers` | Implemented | `admin`, assigned `site_supervisor` / Backend | `page`, `pageSize`, `search`, `projectId`, `registrationStatus` | Paginated worker resources |
 | `POST /api/v1/workers` | Implemented | `admin` / Backend | Registration/profile fields; server ignores `id`, derived wage/attendance | Created worker resource |
@@ -685,7 +688,8 @@ Validation rules:
 ## 13. Implementation readiness checklist
 
 - [ ] Backend team accepts this v1 contract and confirms ownership of schema/OpenAPI generation.
-- [ ] Connect the role-checking resource API to trusted worker OTP and admin OIDC issuers; token issuance, tenant identity, refresh/revocation, and issuer/audience validation remain unimplemented.
+- [x] Add development-only demo token issuance and current-user routes with signed JWT issuer/audience/expiry validation and worker-scoped identity. Demo sign-in is not production authentication.
+- [ ] Connect the role-checking resource API to trusted worker OTP and admin OIDC issuers; tenant identity, refresh/revocation, rate limiting, and production identity provisioning remain unimplemented.
 - [x] Add SQLAlchemy models, constraints, and isolated SQLite API tests for workers, attendance, wages, and complaints. A production schema migration workflow remains unimplemented.
 - [x] Implement and document the initial worker, attendance, wage, and complaint route groups; other v1 route groups remain proposed.
 - [x] Add tests for request validation, role/ownership checks, complaint status transitions and audit history, pagination, and API error envelopes.
