@@ -54,3 +54,11 @@ Set-Location backend
 ## Voice and AI preparation
 
 The backend includes `google-genai` for Gemini integration. Speech-to-text, text-to-speech, OCR and document processing are intentionally not implemented or bound to platform-sensitive local packages yet. Prefer managed APIs for the initial deployment, then evaluate local packages only when latency, privacy or offline requirements justify their system-level dependencies.
+
+The text-based AI modules are in `backend/app/agents/`: the orchestrator detects language and intent, then routes worker queries to complaint, wage, safety, or text-response agents. Set `GEMINI_API_KEY` in the backend environment to enable Gemini requests. Agent methods return JSON-compatible dictionaries; speech input/output is a separate future phase.
+
+Run the backend tests from `backend/`:
+
+```powershell
+.venv/Scripts/python.exe -m pytest
+```
