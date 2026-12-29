@@ -11,6 +11,7 @@ from app.agents.orchestrator import AIOrchestrator
 from app.agents.safety_agent import SafetyAgent
 from app.agents.voice_agent import VoiceAgent
 from app.agents.wage_agent import WageAgent
+from app.config import settings
 
 
 class FakeModels:
@@ -42,7 +43,15 @@ class FakeAgent:
 
 
 def test_missing_api_key_returns_structured_error(monkeypatch) -> None:
+    from google import genai
+
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+
+    def unexpected_client(**kwargs: Any) -> None:
+        pytest.fail("Gemini client must not initialize when the API key is missing.")
+
+    monkeypatch.setattr(genai, "Client", unexpected_client)
 
     response = LanguageAgent().understand("నాకు జీతం రాలేదు")
 
@@ -114,9 +123,20 @@ def test_gemini_api_key_is_read_from_environment(monkeypatch) -> None:
     models = FakeModels('{"language":"English","intent":"general"}')
     agent = LanguageAgent(client=SimpleNamespace(models=models))
 
+    assert agent.api_key == "environment-key"
     response = agent.understand("Hello")
 
     assert response["ok"] is True
+
+
+def test_gemini_api_key_is_read_from_cached_settings(monkeypatch) -> None:
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "gemini_api_key", "settings-key")
+    models = FakeModels('{"language":"English","intent":"general"}')
+    agent = LanguageAgent(client=SimpleNamespace(models=models))
+
+    assert agent.api_key == "settings-key"
+    assert agent.understand("Hello")["ok"] is True
 
 
 def test_invalid_gemini_json_is_reported() -> None:
