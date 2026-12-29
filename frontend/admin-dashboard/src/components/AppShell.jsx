@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Activity, Bell, BriefcaseBusiness, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, FileBarChart2, HeartPulse,
+  Activity, Bell, BookOpen, BriefcaseBusiness, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, FileBarChart2, HeartPulse,
   LayoutDashboard, Menu, Moon, Search, Settings, ShieldCheck, Sun, Users, X,
 } from 'lucide-react'
 import { demoComplaints, demoProjects, demoWorkers } from '../data/mockData'
 import { demoClaims, demoInjuryCases } from '../data/injuryClaimsData'
+import { demoPolicyDocuments } from '../data/policyKnowledgeData'
 
 const OverviewPage = lazy(() => import('../pages/OverviewPage'))
 const WorkersPage = lazy(() => import('../pages/WorkersPage'))
@@ -18,6 +19,7 @@ const InsightsPage = lazy(() => import('../pages/InsightsPage'))
 const ReportsPage = lazy(() => import('../pages/ReportsPage'))
 const SettingsPage = lazy(() => import('../pages/SettingsPage'))
 const InjuryClaimsPage = lazy(() => import('../pages/InjuryClaimsPage'))
+const PolicyKnowledgePage = lazy(() => import('../pages/PolicyKnowledgePage'))
 
 const navigation = [
   { label: 'Overview', path: '/', icon: LayoutDashboard },
@@ -27,6 +29,7 @@ const navigation = [
   { label: 'Wage monitoring', path: '/wages', icon: CircleDollarSign },
   { label: 'Complaints & grievances', path: '/complaints', icon: ClipboardList },
   { label: 'Injury & insurance claims', path: '/injury-claims', icon: HeartPulse },
+  { label: 'Policy knowledge base', path: '/policies', icon: BookOpen },
   { label: 'AI insights', path: '/insights', icon: Activity },
   { label: 'Reports', path: '/reports', icon: FileBarChart2 },
   { label: 'Settings', path: '/settings', icon: Settings },
@@ -55,6 +58,8 @@ function SearchResults({ query, onSelect }) {
         .map((item) => ({ title: item.worker, detail: `${item.id} · ${item.worksite}`, path: '/injury-claims' })),
       ...demoClaims.filter((item) => `${item.id} ${item.caseId} ${item.routeName}`.toLowerCase().includes(text))
         .map((item) => ({ title: item.id, detail: `${item.caseId} · ${item.routeName}`, path: '/injury-claims' })),
+      ...demoPolicyDocuments.filter((item) => `${item.title} ${item.issuer} ${item.policyType}`.toLowerCase().includes(text))
+        .map((item) => ({ title: item.title, detail: item.issuer, path: `/policies?policy=${encodeURIComponent(item.id)}` })),
       ...demoProjects.filter((project) => `${project.name} ${project.location}`.toLowerCase().includes(text))
         .map((project) => ({ title: project.name, detail: project.location, path: '/projects' })),
     ].slice(0, 6)
@@ -67,7 +72,7 @@ function SearchResults({ query, onSelect }) {
         <button key={`${result.path}-${result.title}-${result.detail}`} onClick={() => onSelect(result.path)}>
           <Search size={15} /><span><strong>{result.title}</strong><small>{result.detail}</small></span><ChevronRight size={15} />
         </button>
-      )) : <p>No matching workers, cases or projects.</p>}
+      )) : <p>No matching workers, cases, policies or projects.</p>}
     </div>
   )
 }
@@ -180,6 +185,7 @@ function AppShell() {
                 <Route path="/wages" element={<WagesPage search={search} />} />
                 <Route path="/complaints" element={<ComplaintsPage search={search} />} />
                 <Route path="/injury-claims" element={<InjuryClaimsPage search={search} />} />
+                <Route path="/policies" element={<PolicyKnowledgePage search={search} />} />
                 <Route path="/insights" element={<InsightsPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={toggleTheme} />} />

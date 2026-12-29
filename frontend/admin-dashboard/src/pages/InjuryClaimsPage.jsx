@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Check, Clock3, FileCheck2, FileText, HeartPulse,
   RefreshCw, ShieldAlert, ShieldCheck, UserRound,
@@ -6,7 +7,7 @@ import {
 import {
   Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts'
-import { demoInsuranceRoutes } from '../data/injuryClaimsData.js'
+import { demoInjuryCases, demoInsuranceRoutes } from '../data/injuryClaimsData.js'
 import { injuryClaimsService } from '../services/injuryClaimsService.js'
 import { EmptyState, Modal, PageHeading, Panel, SearchField, StatCard, StatusBadge } from '../components/UI'
 
@@ -25,13 +26,16 @@ function getInitials(name) {
 }
 
 function InjuryClaimsPage({ search = '' }) {
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const linkedCaseId = searchParams.get('case')
   const [cases, setCases] = useState([])
   const [claims, setClaims] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [notice, setNotice] = useState(null)
   const [view, setView] = useState(() => (
-    search.trim()
+    linkedCaseId ? 'Injury cases' : search.trim()
       ? search.trim().toUpperCase().startsWith('CLM-') ? 'Claims' : 'Injury cases'
       : 'Overview'
   ))
@@ -39,11 +43,10 @@ function InjuryClaimsPage({ search = '' }) {
   const [severityFilter, setSeverityFilter] = useState('All severities')
   const [caseStatusFilter, setCaseStatusFilter] = useState('All case statuses')
   const [claimStatusFilter, setClaimStatusFilter] = useState('All claim statuses')
-  const [selectedCase, setSelectedCase] = useState(null)
+  const [selectedCase, setSelectedCase] = useState(() => demoInjuryCases.find((item) => item.id === linkedCaseId) ?? null)
   const [selectedClaim, setSelectedClaim] = useState(null)
   const [savingClaimId, setSavingClaimId] = useState('')
   const noticeTimer = useRef(null)
-
   async function loadData() {
     try {
       const data = await injuryClaimsService.getDashboardData()
@@ -151,6 +154,11 @@ function InjuryClaimsPage({ search = '' }) {
     if (firstCase) setSelectedCase(firstCase)
   }
 
+  function openPolicyFromCase(policyId, caseId) {
+    setSelectedCase(null)
+    navigate(`/policies?policy=${encodeURIComponent(policyId)}&case=${encodeURIComponent(caseId)}`)
+  }
+
   if (loading) {
     return <div className="injury-loading" role="status"><span className="loading-spinner" /> Loading fictional injury and claim records…</div>
   }
@@ -239,7 +247,7 @@ function InjuryClaimsPage({ search = '' }) {
 
       <div className="injury-demo-caution"><ShieldCheck size={16} /><span><strong>Demonstration data only.</strong> Names, case histories and claim statuses are fictional and not connected to live government, employer, insurer or worker records. Possible routes are not a coverage or eligibility decision.</span></div>
 
-      {selectedCase && <CaseDetails item={selectedCase} onClose={() => setSelectedCase(null)} />}
+      {selectedCase && <CaseDetails item={selectedCase} onClose={() => setSelectedCase(null)} onOpenPolicy={openPolicyFromCase} />}
       {selectedClaim && <ClaimDetails item={selectedClaim} cases={cases} saving={savingClaimId === selectedClaim.id} onStatusChange={updateClaimStatus} onClose={() => setSelectedClaim(null)} />}
     </>
   )
@@ -292,7 +300,7 @@ function BenefitsView({ cases, onReviewRoute }) {
   </>
 }
 
-function CaseDetails({ item, onClose }) {
+function CaseDetails({ item, onClose, onOpenPolicy }) {
   const routes = demoInsuranceRoutes.filter((route) => item.potentialRoutes.includes(route.id))
   return <Modal title="Injury case assessment" onClose={onClose} size="wide-modal">
     <div className="injury-detail-head"><div><span className="case-id">{item.id}</span><h3>{item.injuryType}</h3><span>{item.worker} · {item.workerId}</span></div><StatusBadge>{item.severity}</StatusBadge></div>
@@ -301,7 +309,7 @@ function CaseDetails({ item, onClose }) {
     <div className="ai-review-box"><div><span className="ai-spark">✦</span><strong>Preliminary AI eligibility assessment</strong></div><p>{item.policyClause}</p><small>This is a demo triage aid, not legal advice, a coverage confirmation or an eligibility decision. A qualified administrator must verify source records and applicable current rules.</small></div>
     <div className="injury-detail-columns">
       <div className="injury-detail-section"><h4>Available case documents</h4><ul>{item.policyDocuments.map((document) => <li key={document}><FileCheck2 size={14} />{document}</li>)}</ul><h4>Supporting evidence noted</h4><ul>{item.supportingEvidence.map((document) => <li key={document}><Check size={14} />{document}</li>)}</ul></div>
-      <div className="injury-detail-section"><h4>Potentially applicable routes</h4><ul>{routes.map((route) => <li key={route.id}><ShieldCheck size={14} /><span>{route.name}<small>Potential route only · coverage and eligibility not verified</small></span></li>)}</ul><h4>Missing documents</h4><ul>{item.missingDocuments.map((document) => <li key={document}><Clock3 size={14} />{document}</li>)}</ul></div>
+      <div className="injury-detail-section"><h4>Potentially applicable routes</h4><ul>{routes.map((route) => <li key={route.id}><ShieldCheck size={14} /><span>{route.name}<small>Potential route only · coverage and eligibility not verified</small><button className="text-action" onClick={() => onOpenPolicy(route.id, item.id)}>Open policy reference <ArrowUpRight size={13} /></button></span></li>)}</ul><h4>Missing documents</h4><ul>{item.missingDocuments.map((document) => <li key={document}><Clock3 size={14} />{document}</li>)}</ul></div>
     </div>
     <div className="injury-detail-section"><h4>Suggested claim preparation steps</h4><ol>{item.preparationSteps.map((step) => <li key={step}>{step}</li>)}</ol></div>
     <p className="modal-footnote">Fictional case data only. Do not rely on this assessment for a real claim or worker benefit decision.</p>
