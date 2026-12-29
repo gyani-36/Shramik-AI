@@ -1,0 +1,68 @@
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, ArrowUpRight, Check, Clock3, FileCheck2, ShieldAlert, UserRound } from 'lucide-react'
+import { demoComplaints } from '../data/mockData'
+import { adminService } from '../services/adminService'
+import { EmptyState, Modal, PageHeading, Panel, SearchField, StatusBadge } from '../components/UI'
+
+const priorityOrder = { Urgent: 0, High: 1, Medium: 2, Low: 3 }
+
+function ComplaintsPage({ search = '' }) {
+  const [complaints, setComplaints] = useState(demoComplaints)
+  const [query, setQuery] = useState('')
+  const [statusFilter, setStatusFilter] = useState('All statuses')
+  const [priorityFilter, setPriorityFilter] = useState('All priorities')
+  const [selected, setSelected] = useState(null)
+  const [notice, setNotice] = useState('')
+  useEffect(() => { adminService.getComplaints().then(setComplaints) }, [])
+  const filtered = useMemo(() => complaints
+    .filter((item) => {
+      const q = `${search} ${query}`.trim().toLowerCase()
+      return (!q || `${item.id} ${item.worker} ${item.workerId} ${item.category} ${item.description}`.toLowerCase().includes(q))
+        && (statusFilter === 'All statuses' || item.status === statusFilter)
+        && (priorityFilter === 'All priorities' || item.priority === priorityFilter)
+    })
+    .sort((a, b) => priorityOrder[a.priority] - priorityOrder[b.priority]), [complaints, search, query, statusFilter, priorityFilter])
+
+  async function updateStatus(id, nextStatus) {
+    const updated = await adminService.updateComplaintStatus(id, nextStatus)
+    setComplaints((items) => items.map((item) => item.id === id ? updated : item))
+    setSelected((item) => item?.id === id ? updated : item)
+    setNotice(`${id} marked ${nextStatus.toLowerCase()}.`)
+    window.setTimeout(() => setNotice(''), 3000)
+  }
+
+  return (
+    <>
+      <PageHeading eyebrow="WORKER VOICE & SAFEGUARDING" title="Complaints & grievances" description="Review concerns submitted by workers and record follow-up actions." actions={<span className="confidential-label"><ShieldAlert size={15} /> Confidential case handling</span>} />
+      {notice && <div className="inline-notice"><Check size={16} />{notice}</div>}
+      <div className="complaint-summary-grid">
+        <div className="complaint-summary urgent"><AlertTriangle size={18} /><span><small>Urgent review</small><strong>{complaints.filter((item) => item.priority === 'Urgent' && item.status !== 'Resolved').length}</strong></span></div>
+        <div className="complaint-summary pending"><Clock3 size={18} /><span><small>Awaiting action</small><strong>{complaints.filter((item) => item.status === 'Pending').length}</strong></span></div>
+        <div className="complaint-summary review"><FileCheck2 size={18} /><span><small>Under review</small><strong>{complaints.filter((item) => item.status === 'Under Review').length}</strong></span></div>
+        <div className="complaint-summary resolved"><Check size={18} /><span><small>Resolved this month</small><strong>34</strong></span></div>
+      </div>
+      <Panel className="table-panel complaint-register" title="Complaint register" subtitle={`${filtered.length} demonstration complaints · Prioritized for review`}>
+        <div className="table-toolbar">
+          <SearchField value={query} onChange={setQuery} placeholder="Search ID, worker or category..." />
+          <div className="toolbar-filters"><select className="select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option>All statuses</option><option>Pending</option><option>Under Review</option><option>Resolved</option></select><select className="select" value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)}><option>All priorities</option><option>Urgent</option><option>High</option><option>Medium</option><option>Low</option></select></div>
+        </div>
+        <div className="table-scroll"><table className="data-table"><thead><tr><th>Case / worker</th><th>Category</th><th>Date submitted</th><th>Priority</th><th>Evidence</th><th>Status</th><th>Details</th></tr></thead><tbody>
+          {filtered.map((item) => <tr key={item.id}><td><button className="table-person" onClick={() => setSelected(item)}><span className="person-avatar">{item.worker.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span><span><strong>{item.worker}</strong><small>{item.id} · {item.workerId}</small></span></button></td><td>{item.category}</td><td>{new Date(`${item.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</td><td><StatusBadge>{item.priority}</StatusBadge></td><td>{item.evidence ? <span className="evidence-yes"><FileCheck2 size={14} /> Attached</span> : <span className="muted-cell">Not attached</span>}</td><td><StatusBadge>{item.status}</StatusBadge></td><td><button className="icon-button row-detail-button" onClick={() => setSelected(item)} aria-label={`View ${item.id}`}><ArrowUpRight size={16} /></button></td></tr>)}
+          {!filtered.length && <tr><td colSpan="7"><EmptyState title="No complaints match" detail="Adjust the search or filters to see more cases." /></td></tr>}
+        </tbody></table></div>
+      </Panel>
+      <div className="complaint-guidance"><ShieldAlert size={16} /><span><strong>Handle sensitive reports with care.</strong> Restrict case details to authorized reviewers and follow established safeguarding and legal processes.</span></div>
+      {selected && <Modal title="Complaint details" onClose={() => setSelected(null)} size="wide-modal">
+        <div className="complaint-detail-top"><div><span className="case-id">{selected.id}</span><h3>{selected.category}</h3></div><StatusBadge>{selected.priority}</StatusBadge></div>
+        <div className="complaint-worker-strip"><span className="person-avatar">{selected.worker.split(' ').map((part) => part[0]).slice(0, 2).join('')}</span><span><strong>{selected.worker}</strong><small>{selected.workerId} · {selected.date}</small></span><UserRound size={17} /></div>
+        <div className="detail-block"><span className="detail-label">WORKER DESCRIPTION</span><p>{selected.description}</p></div>
+        <div className="ai-review-box"><div><span className="ai-spark">✦</span><strong>Preliminary AI analysis</strong></div><p>{selected.analysis}</p><small>Review the source records and worker’s account before making a decision.</small></div>
+        <div className="evidence-row"><span><FileCheck2 size={16} /> Evidence submitted</span><StatusBadge>{selected.evidence ? 'Available' : 'Not available'}</StatusBadge></div>
+        <label className="form-field status-edit"><span>Case status</span><select value={selected.status} onChange={(event) => updateStatus(selected.id, event.target.value)}><option>Pending</option><option>Under Review</option><option>Resolved</option></select></label>
+        <p className="modal-footnote">Demonstration case only. Status changes are stored locally for this session.</p>
+      </Modal>}
+    </>
+  )
+}
+
+export default ComplaintsPage
