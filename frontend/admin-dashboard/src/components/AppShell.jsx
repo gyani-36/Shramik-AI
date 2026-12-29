@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react'
 import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Activity, Bell, BriefcaseBusiness, CalendarCheck2, ChevronDown, ChevronRight, CircleDollarSign, ClipboardList, FileBarChart2,
+  Activity, Bell, BriefcaseBusiness, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, ClipboardList, FileBarChart2, HeartPulse,
   LayoutDashboard, Menu, Moon, Search, Settings, ShieldCheck, Sun, Users, X,
 } from 'lucide-react'
 import { demoComplaints, demoProjects, demoWorkers } from '../data/mockData'
+import { demoClaims, demoInjuryCases } from '../data/injuryClaimsData'
 
 const OverviewPage = lazy(() => import('../pages/OverviewPage'))
 const WorkersPage = lazy(() => import('../pages/WorkersPage'))
@@ -16,6 +17,7 @@ const ComplaintsPage = lazy(() => import('../pages/ComplaintsPage'))
 const InsightsPage = lazy(() => import('../pages/InsightsPage'))
 const ReportsPage = lazy(() => import('../pages/ReportsPage'))
 const SettingsPage = lazy(() => import('../pages/SettingsPage'))
+const InjuryClaimsPage = lazy(() => import('../pages/InjuryClaimsPage'))
 
 const navigation = [
   { label: 'Overview', path: '/', icon: LayoutDashboard },
@@ -24,6 +26,7 @@ const navigation = [
   { label: 'Projects', path: '/projects', icon: BriefcaseBusiness },
   { label: 'Wage monitoring', path: '/wages', icon: CircleDollarSign },
   { label: 'Complaints & grievances', path: '/complaints', icon: ClipboardList },
+  { label: 'Injury & insurance claims', path: '/injury-claims', icon: HeartPulse },
   { label: 'AI insights', path: '/insights', icon: Activity },
   { label: 'Reports', path: '/reports', icon: FileBarChart2 },
   { label: 'Settings', path: '/settings', icon: Settings },
@@ -48,6 +51,10 @@ function SearchResults({ query, onSelect }) {
         .map((worker) => ({ title: worker.name, detail: `${worker.id} · ${worker.project}`, path: '/workers' })),
       ...demoComplaints.filter((item) => `${item.id} ${item.worker} ${item.category}`.toLowerCase().includes(text))
         .map((item) => ({ title: item.category, detail: `${item.id} · ${item.worker}`, path: '/complaints' })),
+      ...demoInjuryCases.filter((item) => `${item.id} ${item.worker} ${item.workerId} ${item.employer} ${item.worksite}`.toLowerCase().includes(text))
+        .map((item) => ({ title: item.worker, detail: `${item.id} · ${item.worksite}`, path: '/injury-claims' })),
+      ...demoClaims.filter((item) => `${item.id} ${item.caseId} ${item.routeName}`.toLowerCase().includes(text))
+        .map((item) => ({ title: item.id, detail: `${item.caseId} · ${item.routeName}`, path: '/injury-claims' })),
       ...demoProjects.filter((project) => `${project.name} ${project.location}`.toLowerCase().includes(text))
         .map((project) => ({ title: project.name, detail: project.location, path: '/projects' })),
     ].slice(0, 6)
@@ -60,7 +67,7 @@ function SearchResults({ query, onSelect }) {
         <button key={`${result.path}-${result.title}-${result.detail}`} onClick={() => onSelect(result.path)}>
           <Search size={15} /><span><strong>{result.title}</strong><small>{result.detail}</small></span><ChevronRight size={15} />
         </button>
-      )) : <p>No matching workers, projects or complaints.</p>}
+      )) : <p>No matching workers, cases or projects.</p>}
     </div>
   )
 }
@@ -69,6 +76,7 @@ function AppShell() {
   const location = useLocation()
   const navigate = useNavigate()
   const [theme, setTheme] = useState(() => localStorage.getItem('shramik-admin-theme') || 'light')
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('shramik-admin-sidebar-collapsed') === 'true')
   const [mobileOpen, setMobileOpen] = useState(false)
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
@@ -82,6 +90,12 @@ function AppShell() {
     localStorage.setItem('shramik-admin-theme', next)
   }
 
+  function toggleSidebar() {
+    const next = !sidebarCollapsed
+    setSidebarCollapsed(next)
+    localStorage.setItem('shramik-admin-sidebar-collapsed', String(next))
+  }
+
   function selectSearchResult(path) {
     setSearchOpen(false)
     navigate(path)
@@ -90,7 +104,7 @@ function AppShell() {
   return (
     <div className={`app-shell theme-${theme}`}>
       {mobileOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
-      <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+      <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''} ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
         <div className="brand-lockup">
           <div className="brand-mark"><ShieldCheck size={23} strokeWidth={1.7} /></div>
           <div><strong>shramik<span>ai</span></strong><small>PUBLIC WORKS PORTAL</small></div>
@@ -99,7 +113,7 @@ function AppShell() {
         <div className="workspace-label">ADMINISTRATION</div>
         <nav className="sidebar-nav" aria-label="Main navigation">
           {navigation.map(({ label, path, icon: Icon }) => (
-            <NavLink key={path} to={path} end={path === '/'} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
+            <NavLink key={path} to={path} end={path === '/'} title={sidebarCollapsed ? label : undefined} aria-label={label} onClick={() => setMobileOpen(false)} className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
               <Icon size={18} strokeWidth={1.8} /><span>{label}</span>
               {path === '/complaints' && <i className="nav-count">18</i>}
             </NavLink>
@@ -107,7 +121,10 @@ function AppShell() {
         </nav>
         <div className="sidebar-bottom">
           <div className="support-card"><span className="support-icon"><ShieldCheck size={17} /></span><div><strong>Built for every worker</strong><small>Inclusive, fair &amp; accountable</small></div></div>
-          <div className="sidebar-collapse"><ShieldCheck size={14} /> Shramik AI <span>v1.0</span></div>
+          <button className="sidebar-collapse" onClick={toggleSidebar} aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+            <span>{sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}</span>
+          </button>
         </div>
       </aside>
 
@@ -126,8 +143,8 @@ function AppShell() {
                 onFocus={() => setSearchOpen(true)}
                 onBlur={() => window.setTimeout(() => setSearchOpen(false), 120)}
                 onKeyDown={(event) => { if (event.key === 'Escape') setSearchOpen(false) }}
-                placeholder="Search workers, projects..."
-                aria-label="Search workers and projects"
+                placeholder="Search workers, cases, projects..."
+                aria-label="Search workers, cases and projects"
               />
               <kbd>⌘ K</kbd>
               {searchOpen && search && <SearchResults query={search} onSelect={selectSearchResult} />}
@@ -144,7 +161,7 @@ function AppShell() {
             </button>
             <div className="topbar-divider profile-divider" />
             <div className="topbar-popover-wrap">
-              <button className="profile-button" onClick={() => { setProfileOpen((value) => !value); setNotificationsOpen(false) }}>
+              <button className="profile-button" aria-label="Administrator profile" onClick={() => { setProfileOpen((value) => !value); setNotificationsOpen(false) }}>
                 <span className="avatar">AK</span><span className="profile-copy"><strong>Ananya Kapoor</strong><small>Administrator</small></span><ChevronDown size={15} />
               </button>
               {profileOpen && <div className="profile-popover"><strong>Ananya Kapoor</strong><small>District Labour Office · Jaipur</small><button onClick={() => { setProfileOpen(false); navigate('/settings') }}><Settings size={15} /> Account settings</button><div className="profile-demo-note">Demo profile · Authentication is not connected</div></div>}
@@ -154,18 +171,21 @@ function AppShell() {
         <main className="main-content">
           <div className="demo-banner"><span className="demo-dot" /> Demonstration workspace <span>·</span> Synthetic data only — not connected to live government records</div>
           <Suspense fallback={<div className="page-loading">Preparing your workspace…</div>}>
-            <Routes>
-              <Route path="/" element={<OverviewPage search={search} />} />
-              <Route path="/workers" element={<WorkersPage search={search} />} />
-              <Route path="/attendance" element={<AttendancePage search={search} />} />
-              <Route path="/projects" element={<ProjectsPage search={search} />} />
-              <Route path="/wages" element={<WagesPage search={search} />} />
-              <Route path="/complaints" element={<ComplaintsPage search={search} />} />
-              <Route path="/insights" element={<InsightsPage />} />
-              <Route path="/reports" element={<ReportsPage />} />
-              <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={toggleTheme} />} />
-              <Route path="*" element={<OverviewPage search={search} />} />
-            </Routes>
+            <div className="page-transition" key={location.pathname}>
+              <Routes>
+                <Route path="/" element={<OverviewPage search={search} />} />
+                <Route path="/workers" element={<WorkersPage search={search} />} />
+                <Route path="/attendance" element={<AttendancePage search={search} />} />
+                <Route path="/projects" element={<ProjectsPage search={search} />} />
+                <Route path="/wages" element={<WagesPage search={search} />} />
+                <Route path="/complaints" element={<ComplaintsPage search={search} />} />
+                <Route path="/injury-claims" element={<InjuryClaimsPage search={search} />} />
+                <Route path="/insights" element={<InsightsPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={toggleTheme} />} />
+                <Route path="*" element={<OverviewPage search={search} />} />
+              </Routes>
+            </div>
           </Suspense>
           <footer className="app-footer"><span>© 2026 Shramik AI · Public Works Administration</span><span>Privacy-first by design <ShieldCheck size={13} /></span></footer>
         </main>

@@ -48,8 +48,8 @@ function OverviewPage() {
                 <XAxis dataKey="day" tickLine={false} axisLine={false} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval={range === '7' ? 0 : 4} />
                 <YAxis domain={[0, 100]} tickLine={false} axisLine={false} tick={{ fill: 'var(--muted)', fontSize: 10 }} tickFormatter={(value) => `${value}%`} />
                 <Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, color: 'var(--ink)', fontSize: 12 }} formatter={(value, name) => [`${value}%`, name === 'present' ? 'Present' : 'Absent']} />
-                <Area type="monotone" dataKey="present" stroke="#641E2B" strokeWidth={2.5} fill="url(#presentFill)" activeDot={{ r: 4, strokeWidth: 0 }} />
-                <Area type="monotone" dataKey="absent" stroke="#c5a783" strokeWidth={1.7} strokeDasharray="4 5" fill="transparent" activeDot={{ r: 3, strokeWidth: 0 }} />
+                <Area type="monotone" dataKey="present" stroke="#641E2B" strokeWidth={2.5} fill="url(#presentFill)" activeDot={{ r: 4, strokeWidth: 0 }} animationDuration={950} animationEasing="ease-out" />
+                <Area type="monotone" dataKey="absent" stroke="#c5a783" strokeWidth={1.7} strokeDasharray="4 5" fill="transparent" activeDot={{ r: 3, strokeWidth: 0 }} animationDuration={850} animationEasing="ease-out" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -57,7 +57,7 @@ function OverviewPage() {
         <Panel title="Attendance split" subtitle="Today · 2,486 registered workers" className="distribution-panel">
           <div className="distribution-chart">
             <ResponsiveContainer width="100%" height="100%">
-              <PieChart><Pie data={attendanceDistribution} dataKey="value" nameKey="name" innerRadius={62} outerRadius={83} paddingAngle={4} stroke="none" startAngle={90} endAngle={-270}>{attendanceDistribution.map((item) => <Cell key={item.name} fill={item.color} />)}</Pie><Tooltip formatter={(value) => [`${value}%`, 'Workforce']} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12 }} /></PieChart>
+              <PieChart><Pie data={attendanceDistribution} dataKey="value" nameKey="name" innerRadius={62} outerRadius={83} paddingAngle={4} stroke="none" startAngle={90} endAngle={-270} animationDuration={850}>{attendanceDistribution.map((item) => <Cell key={item.name} fill={item.color} />)}</Pie><Tooltip formatter={(value) => [`${value}%`, 'Workforce']} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 14 }} /></PieChart>
             </ResponsiveContainer>
             <div className="donut-label"><strong>78%</strong><span>present</span></div>
           </div>
